@@ -1,0 +1,74 @@
+[
+  {
+    "id": "ddi-001",
+    "drug_a_salt": "atorvastatin",
+    "drug_b_salt": "clarithromycin",
+    "severity": "SEVERE",
+    "description": "Marked increase in systemic atorvastatin exposure leading to severe risk of myopathy and rhabdomyolysis.",
+    "mechanism": "Clarithromycin is a potent inhibitor of CYP3A4, the primary hepatic enzyme responsible for the metabolic clearance of atorvastatin.",
+    "management_advice": "Avoid concurrent use. If clarithromycin is clinically essential, temporarily suspend atorvastatin therapy for the antibiotic course."
+  },
+  {
+    "id": "ddi-002",
+    "drug_a_salt": "telmisartan",
+    "drug_b_salt": "potassium chloride",
+    "severity": "SEVERE",
+    "description": "High risk of life-threatening hyperkalemia (dangerously elevated serum potassium levels).",
+    "mechanism": "Telmisartan is an Angiotensin II Receptor Blocker (ARB) which decreases aldosterone secretion, promoting renal potassium retention.",
+    "management_advice": "Concomitant administration is generally contraindicated. Serum potassium and renal function must be monitored frequently if concurrent therapy is unavoidable."
+  },
+  {
+    "id": "ddi-003",
+    "drug_a_salt": "metformin",
+    "drug_b_salt": "iodinated radiocontrast",
+    "severity": "CONTRAINDICATED",
+    "description": "Severe risk of acute renal failure and precipitation of fatal lactic acidosis.",
+    "mechanism": "Intravascular administration of iodinated radiocontrast agents can cause acute renal dysfunction, leading to severe systemic accumulation of metformin.",
+    "management_advice": "Discontinue metformin at least 48 hours prior to contrast imaging and withhold for at least 48 hours afterward until normal renal function is reconfirmed."
+  },
+  {
+    "id": "ddi-004",
+    "drug_a_salt": "amoxicillin + clavulanic acid",
+    "drug_b_salt": "methotrexate",
+    "severity": "MODERATE",
+    "description": "Elevated serum methotrexate concentrations resulting in increased methotrexate toxicity (bone marrow suppression, stomatitis).",
+    "mechanism": "Penicillins compete with methotrexate for renal tubular secretion, thereby delaying its urinary elimination.",
+    "management_advice": "Monitor complete blood counts and renal function closely. Consider therapeutic dosage reduction of methotrexate during antibiotic therapy."
+  },
+  {
+    "id": "ddi-005",
+    "drug_a_salt": "paracetamol",
+    "drug_b_salt": "warfarin",
+    "severity": "MODERATE",
+    "description": "Prolonged high-dose paracetamol use (>2g/day for several consecutive days) can elevate the International Normalized Ratio (INR) and bleeding risk.",
+    "mechanism": "Metabolite of paracetamol (NAPQI) inhibits vitamin K-dependent carboxylation enzymes.",
+    "management_advice": "Occasional single doses of paracetamol are safe. Monitor INR closely if regular paracetamol is administered for more than 3-4 consecutive days."
+  },
+  {
+    "id": "ddi-006",
+    "drug_a_salt": "pantoprazole + domperidone",
+    "drug_b_salt": "clarithromycin",
+    "severity": "SEVERE",
+    "description": "Elevated domperidone plasma levels resulting in QT interval prolongation and cardiac ventricular arrhythmias.",
+    "mechanism": "Domperidone is predominantly metabolized by CYP3A4. Strong CYP3A4 inhibition by clarithromycin increases exposure by up to 3-fold.",
+    "management_advice": "Concurrent administration is contraindicated. Choose an alternative proton pump inhibitor without domperidone or select an alternative antibiotic."
+  },
+  {
+    "id": "ddi-007",
+    "drug_a_salt": "fexofenadine",
+    "drug_b_salt": "ketoconazole",
+    "severity": "MINOR",
+    "description": "Increased plasma concentration of fexofenadine without significant effect on the QT interval.",
+    "mechanism": "Inhibition of P-glycoprotein (P-gp) mediated transport increases gastrointestinal absorption of fexofenadine.",
+    "management_advice": "Generally well tolerated without dosage adjustment. Monitor for increased drowsiness."
+  },
+  {
+    "id": "ddi-008",
+    "drug_a_salt": "telmisartan",
+    "drug_b_salt": "ibuprofen",
+    "severity": "MODERATE",
+    "description": "Attenuated antihypertensive effect and increased risk of acute kidney injury, particularly in dehydrated elderly patients.",
+    "mechanism": "NSAIDs inhibit renal prostaglandins synthesis, causing sodium retention and reducing renal blood flow.",
+    "management_advice": "Ensure adequate patient hydration; prefer paracetamol over NSAIDs for analgesia in patients taking ARBs."
+  }
+]

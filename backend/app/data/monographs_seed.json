@@ -1,0 +1,58 @@
+[
+  {
+    "id": "mono-001",
+    "drug_name": "Amoxicillin and Potassium Clavulanate",
+    "generic_salt": "amoxicillin + clavulanic acid",
+    "brand_names": ["augmentin", "augmentin 625", "augmentin duo", "moxikind-cv", "clavam"],
+    "therapeutic_class": "Broad-Spectrum Penicillin Antibiotic + Beta-Lactamase Inhibitor",
+    "content": "Amoxicillin and Clavulanate Potassium (commonly known as Augmentin 625 Duo, Moxikind-CV, and Jan Aushadhi generic Amoxicillin + Clavulanic Acid) is an oral antibacterial combination consisting of the semisynthetic penicillin antibiotic amoxicillin and the beta-lactamase inhibitor clavulanate potassium. It is indicated in the treatment of bacterial infections including lower respiratory tract infections (bronchitis, pneumonia), acute bacterial otitis media, sinusitis, skin infections, and urinary tract infections. Under CDSCO regulations, Jan Aushadhi generic Amoxicillin + Clavulanate tablets are completely bioequivalent to brand-name Augmentin 625 Duo, providing identical therapeutic efficacy at a 70%+ cost reduction. Take at the start of a meal to enhance absorption and minimize gastrointestinal upset. Contraindicated in individuals with documented penicillin hypersensitivity."
+  },
+  {
+    "id": "mono-002",
+    "drug_name": "Paracetamol (Acetaminophen)",
+    "generic_salt": "paracetamol",
+    "brand_names": ["dolo", "dolo 650", "crocin", "calpol", "pacimol"],
+    "therapeutic_class": "Analgesic and Antipyretic",
+    "content": "Paracetamol (known as Dolo 650, Crocin, Calpol, and Jan Aushadhi Paracetamol 650mg) is widely used for the relief of mild to moderate pain including headache, migraine, toothache, neuralgia, musculoskeletal aches, and fever reduction. Mechanism involves central inhibition of prostaglandin synthesis through the cyclooxygenase pathway. The standard adult oral dose is 500mg to 650mg every 4 to 6 hours as needed, with a maximum daily limit of 4000mg (4 grams) from all combined sources. In patients with hepatic impairment, the daily maximum should be reduced to 2000mg. Severe liver injury may occur if an adult takes more than 4000mg in 24 hours or consumes 3 or more alcoholic drinks daily while using this product."
+  },
+  {
+    "id": "mono-003",
+    "drug_name": "Atorvastatin Calcium",
+    "generic_salt": "atorvastatin",
+    "brand_names": ["lipitor", "atorva", "atorlip", "storvas"],
+    "therapeutic_class": "HMG-CoA Reductase Inhibitor (Statin)",
+    "content": "Atorvastatin (marketed under brand names Lipitor, Atorva, Atorlip, and PMBJP Generic Atorvastatin 10mg/20mg) is a synthetic lipid-lowering agent that competitively inhibits HMG-CoA reductase. It is indicated to reduce elevated LDL-C, apolipoprotein B, and triglycerides, and to increase HDL-C in hypercholesterolemia. Also indicated to reduce the risk of myocardial infarction, stroke, and angina in patients with coronary heart disease or diabetes. Most common adverse reactions are nasopharyngitis, arthralgia, and diarrhea. Rare but serious risks include statin-associated myopathy and rhabdomyolysis. Avoid grapefruit juice during atorvastatin therapy as it significantly elevates systemic drug levels."
+  },
+  {
+    "id": "mono-004",
+    "drug_name": "Telmisartan",
+    "generic_salt": "telmisartan",
+    "brand_names": ["telma", "telmikind", "telsartan", "micardis"],
+    "therapeutic_class": "Angiotensin II Receptor Blocker (ARB)",
+    "content": "Telmisartan (sold under brand names Telma, Telmikind, and Jan Aushadhi Telmisartan 40mg) is an orally active, specific angiotensin II receptor antagonist used for the treatment of essential hypertension to lower blood pressure, and for cardiovascular risk reduction. It blocks the vasoconstrictor and aldosterone-secreting effects of angiotensin II. Boxed Warning: Telmisartan can cause fetal harm or fetal death when administered to pregnant women during the second and third trimesters; it must be discontinued immediately upon pregnancy detection. Avoid coadministration with potassium supplements due to hyperkalemia risks."
+  },
+  {
+    "id": "mono-005",
+    "drug_name": "Pantoprazole and Domperidone",
+    "generic_salt": "pantoprazole + domperidone",
+    "brand_names": ["pan-d", "pantocid-d", "pantosec-d", "pantodac-dsr"],
+    "therapeutic_class": "Proton Pump Inhibitor (PPI) + Dopamine Antagonist Prokinetic",
+    "content": "Pantoprazole and Domperidone combination (widely prescribed as Pan-D, Pantocid-D, and PMBJP Generic Pantoprazole + Domperidone SR capsules) is indicated for gastroesophageal reflux disease (GERD), acid-induced dyspepsia, erosive esophagitis, and nausea. Pantoprazole covalently binds to gastric parietal proton pumps, providing profound gastric acid suppression. Domperidone acts as a peripheral dopamine D2 receptor antagonist, accelerating gastric emptying. Best administered orally 30 to 60 minutes before breakfast on an empty stomach. Domperidone has been associated with prolongation of the QT interval; caution is required in patients over 60 years."
+  },
+  {
+    "id": "mono-006",
+    "drug_name": "Metformin Hydrochloride",
+    "generic_salt": "metformin",
+    "brand_names": ["glycomet", "glucophage", "obimet", "cetapin"],
+    "therapeutic_class": "Biguanide Antihyperglycemic Agent",
+    "content": "Metformin (marketed as Glycomet, Glucophage, and Jan Aushadhi Metformin 500mg) is a first-line oral antihyperglycemic medication used in the management of type 2 diabetes mellitus. It improves glycemic control by decreasing hepatic glucose production (gluconeogenesis), decreasing intestinal absorption of glucose, and improving peripheral insulin sensitivity. It does not stimulate insulin secretion and therefore does not produce hypoglycemia when used as monotherapy. Boxed Warning: Lactic acidosis is a rare but severe metabolic complication. Contraindicated in severe renal impairment (eGFR less than 30 mL/min/1.73 m2)."
+  },
+  {
+    "id": "mono-007",
+    "drug_name": "Fexofenadine Hydrochloride",
+    "generic_salt": "fexofenadine",
+    "brand_names": ["allegra", "fexova", "histafree"],
+    "therapeutic_class": "Second-Generation Non-Sedating H1-Antihistamine",
+    "content": "Fexofenadine hydrochloride (sold under brand name Allegra and Jan Aushadhi Fexofenadine 120mg/180mg) is a selective peripheral H1 receptor antagonist. It does not cross the blood-brain barrier significantly and has no anticholinergic activity, causing markedly lower incidence of drowsiness compared to first-generation antihistamines like cetirizine or chlorpheniramine. Indicated for seasonal allergic rhinitis and chronic urticaria. Standard adult dosage is 120mg or 180mg once daily taken with plain water. Fruit juices (grapefruit, apple, orange) significantly reduce bioavailability; always ingest with water."
+  }
+]
