@@ -19,6 +19,7 @@ class ScanLookupResponse(BaseModel):
     medicine: Optional[MedicineResponse] = None
     batch: Optional[MedicineBatchResponse] = None
     safety_status: str  # VALID, EXPIRING_SOON, EXPIRED, RECALLED, UNREGISTERED
+    verification_classification: str = "INCONCLUSIVE"  # VALID, EXPIRED, RECALLED, INCONCLUSIVE
     counterfeit_risk: str  # LOW_AUTHENTIC, OFFICIAL_RECALL, HIGH_UNKNOWN_CODE
     safety_alert: str
     is_expired: bool = False

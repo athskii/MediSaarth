@@ -3,9 +3,11 @@ import re
 import uuid
 from typing import List, Dict, Any, Tuple, Optional
 from datetime import datetime, timezone
-from PIL import Image, ImageEnhance, ImageFilter
+import numpy as np
+import cv2
+from PIL import Image
 from sqlalchemy.orm import Session
-from rapidfuzz import fuzz, process
+from rapidfuzz import fuzz
 
 from app.config import settings
 from app.models.medicine import Medicine
@@ -17,6 +19,7 @@ from app.models.prescription import (
     ItemVerificationStatus
 )
 from app.models.user import User
+from app.services.audit_service import record_audit_log
 
 # Field-level OCR confidence threshold below which manual review is required
 OCR_REVIEW_THRESHOLD = 70.0
@@ -51,9 +54,11 @@ FREQUENCY_PATTERNS = [
     (r"\b1-0-0\b", "1-0-0 (Morning Once Daily)"),
     (r"\b0-0-1\b", "0-0-1 (Night Once Daily)"),
     (r"\b0-1-0\b", "0-1-0 (Afternoon Once Daily)"),
-    (r"\b(bid|b\.i\.d\.|twice\s+daily)\b", "Twice Daily (BD)"),
+    (r"\b(bd|b\.d\.|bid|b\.i\.d\.|twice\s+daily)\b", "Twice Daily (BD)"),
     (r"\b(tid|t\.i\.d\.|tds|thrice\s+daily)\b", "Thrice Daily (TDS)"),
+    (r"\b(qds|q\.d\.s\.|qid|q\.i\.d\.|four\s+times\s+daily)\b", "Four Times Daily (QDS)"),
     (r"\b(qd|q\.d\.|od|once\s+daily)\b", "Once Daily (OD)"),
+    (r"\b(hs|h\.s\.)\b", "At Bedtime (HS)"),
     (r"\b(sos|when\s+required|as\s+needed)\b", "SOS (When Required)"),
 ]
 
@@ -73,8 +78,34 @@ INSTRUCTION_PATTERNS = [
 DOSAGE_PATTERN = r"\b(\d+(?:\.\d+)?\s*(?:mg|g|ml|mcg)(?:\s*\+\s*\d+(?:\.\d+)?\s*(?:mg|g|ml|mcg))?)\b"
 
 
+def _deskew_gray_image(gray: np.ndarray) -> np.ndarray:
+    """Estimate and correct document skew angle using minimum-area bounding box."""
+    coords = np.column_stack(np.where(gray < 200))
+    if len(coords) < 50:
+        return gray
+    rect = cv2.minAreaRect(coords[:, ::-1].astype(np.float32))
+    angle = rect[-1]
+    if angle < -45:
+        angle = 90 + angle
+    elif angle > 45:
+        angle = angle - 90
+    if abs(angle) < 0.5 or abs(angle) > 45.0:
+        return gray
+    h, w = gray.shape[:2]
+    center = (w // 2, h // 2)
+    rot_mat = cv2.getRotationMatrix2D(center, angle, 1.0)
+    return cv2.warpAffine(
+        gray,
+        rot_mat,
+        (w, h),
+        flags=cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+
+
 def preprocess_prescription_image(image_bytes: bytes, filename: str) -> Tuple[str, Image.Image]:
-    """Preprocess image with grayscale conversion, contrast enhancement, and noise reduction.
+    """Preprocess image with OpenCV deskewing, CLAHE contrast normalization,
+    and adaptive thresholding before OCR extraction.
     Saves optimized image to secure disk storage using absolute path.
     """
     save_id = str(uuid.uuid4())
@@ -100,12 +131,28 @@ def preprocess_prescription_image(image_bytes: bytes, filename: str) -> Tuple[st
     # Save original optimized
     pil_image.save(absolute_path, quality=90)
 
-    # Grayscale & contrast enhancement for OCR clarity
-    enhanced = pil_image.convert("L")
-    enhancer = ImageEnhance.Contrast(enhanced)
-    enhanced = enhancer.enhance(1.8)
-    enhanced = enhanced.filter(ImageFilter.SHARPEN)
+    # OpenCV preprocessing pipeline: grayscale -> CLAHE contrast normalization -> deskew -> adaptive threshold
+    np_rgb = np.array(pil_image.convert("RGB"))
+    gray = cv2.cvtColor(np_rgb, cv2.COLOR_RGB2GRAY)
 
+    # 1. Contrast normalization (CLAHE)
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    normalized = clahe.apply(gray)
+
+    # 2. Deskewing
+    deskewed = _deskew_gray_image(normalized)
+
+    # 3. Adaptive thresholding
+    thresholded = cv2.adaptiveThreshold(
+        deskewed,
+        255,
+        cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+        cv2.THRESH_BINARY,
+        31,
+        10,
+    )
+
+    enhanced = Image.fromarray(thresholded)
     return relative_path, enhanced
 
 
@@ -194,7 +241,7 @@ def parse_prescription_line_entities(line: str) -> Optional[Dict[str, Any]]:
     candidate_name = re.sub(r"\b(Tab|Tablet|Cap|Capsule|Syr|Syrup|Inj|Injection)\b", "", candidate_name, flags=re.IGNORECASE)
     # Strip frequency substrings
     candidate_name = re.sub(r"\b\d-\d-\d\b", "", candidate_name)
-    candidate_name = re.sub(r"\b(OD|BD|TDS|QDS|SOS)\b", "", candidate_name, flags=re.IGNORECASE)
+    candidate_name = re.sub(r"\b(OD|BD|BID|TID|TDS|QDS|QID|HS|SOS)\b", "", candidate_name, flags=re.IGNORECASE)
     # Strip punctuation and trailing numbers
     candidate_name = re.sub(r"[-–—,;:/\(\)]", " ", candidate_name)
     candidate_name = " ".join(candidate_name.split())
@@ -221,30 +268,63 @@ def parse_prescription_line_entities(line: str) -> Optional[Dict[str, Any]]:
     }
 
 
+def fuzzy_match_medicine_candidates(
+    db: Session,
+    candidate_name: str,
+    top_k: int = 3
+) -> List[Dict[str, Any]]:
+    """Fuzzy match candidate string against medicine catalog across brand names,
+    generic salts, compositions, and symptom uses using RapidFuzz.
+    Returns Top-k candidates sorted by confidence score descending.
+    """
+    all_meds = db.query(Medicine).filter(Medicine.is_active == True).all()
+    if not all_meds or not candidate_name or not candidate_name.strip():
+        return []
+
+    query = candidate_name.strip()
+    scored_candidates: List[Dict[str, Any]] = []
+
+    for m in all_meds:
+        brand_score = fuzz.WRatio(query, m.brand_name) if m.brand_name else 0.0
+        salt_score = (fuzz.WRatio(query, m.normalized_salt) * 0.96) if m.normalized_salt else 0.0
+        generic_score = (fuzz.WRatio(query, m.generic_name) * 0.92) if m.generic_name else 0.0
+        comp_score = (fuzz.partial_ratio(query.lower(), m.composition.lower()) * 0.85) if m.composition else 0.0
+        uses_score = (fuzz.token_set_ratio(query.lower(), m.uses.lower()) * 0.80) if m.uses else 0.0
+
+        field_scores = [
+            ("brand_name", brand_score),
+            ("normalized_salt", salt_score),
+            ("generic_name", generic_score),
+            ("composition", comp_score),
+            ("uses", uses_score),
+        ]
+        best_field, best_score = max(field_scores, key=lambda x: x[1])
+        scored_candidates.append({
+            "medicine": m,
+            "medicine_id": m.id,
+            "brand_name": m.brand_name,
+            "generic_name": m.generic_name,
+            "normalized_salt": m.normalized_salt,
+            "strength": m.strength,
+            "score": round(float(best_score), 2),
+            "matched_field": best_field,
+        })
+
+    scored_candidates.sort(key=lambda x: x["score"], reverse=True)
+    return scored_candidates[:top_k]
+
+
 def fuzzy_match_medicine(db: Session, candidate_name: str) -> Tuple[Optional[Medicine], str, float]:
     """Fuzzy match candidate string against medicine database catalog using RapidFuzz."""
-    all_meds = db.query(Medicine).filter(Medicine.is_active == True).all()
-    if not all_meds:
+    candidates = fuzzy_match_medicine_candidates(db, candidate_name, top_k=3)
+    if not candidates:
         return None, candidate_name, 50.0
 
-    # Build brand name dictionary
-    brand_map = {m.brand_name: m for m in all_meds}
-    brand_names = list(brand_map.keys())
+    top1 = candidates[0]
+    if top1["score"] >= 60.0:
+        return top1["medicine"], top1["brand_name"], float(top1["score"])
 
-    # Extract best match using weighted ratio (handles partial names, strength suffixes)
-    match_result = process.extractOne(
-        candidate_name,
-        brand_names,
-        scorer=fuzz.WRatio
-    )
-
-    if match_result:
-        best_brand, score, _ = match_result
-        if score >= 60.0:
-            matched_med = brand_map[best_brand]
-            return matched_med, matched_med.brand_name, float(score)
-
-    return None, candidate_name, 50.0
+    return None, candidate_name, float(top1["score"]) if top1["score"] > 0 else 50.0
 
 
 def process_prescription_ocr(
@@ -299,10 +379,30 @@ def process_prescription_ocr(
     db.flush()
 
     # Parse line items
+    ignored_keywords = ["dr.", "reg no", "patient", "clinic", "hospital", "date", "age", "signature", "address", "phone", "rx:"]
     lines = raw_ocr_text.splitlines()
     for line in lines:
-        parsed = parse_prescription_line_entities(line)
+        stripped_line = line.strip()
+        if not stripped_line:
+            continue
+        parsed = parse_prescription_line_entities(stripped_line)
         if not parsed:
+            # Preserve low-confidence/uncertain non-header tokens for clinician review rather than dropping
+            lower_line = stripped_line.lower()
+            if not any(k in lower_line for k in ignored_keywords) and len(re.sub(r"[^A-Za-z0-9]", "", stripped_line)) >= 2:
+                uncertain_item = PrescriptionItem(
+                    prescription_id=prescription.id,
+                    matched_medicine_id=None,
+                    raw_extracted_text=stripped_line[:255],
+                    medicine_name=stripped_line[:200],
+                    dosage="Uncertain (Review)",
+                    frequency="Uncertain",
+                    duration="Uncertain",
+                    instructions="Low-confidence OCR token — requires clinician verification",
+                    ocr_confidence=35.0,
+                    verification_status=ItemVerificationStatus.PENDING.value
+                )
+                db.add(uncertain_item)
             continue
 
         matched_med, confirmed_name, match_score = fuzzy_match_medicine(db, parsed["candidate_name"])
@@ -311,9 +411,6 @@ def process_prescription_ocr(
         final_dosage = parsed["dosage"]
         if final_dosage == "Standard dose" and matched_med:
             final_dosage = matched_med.strength
-
-        # Items below OCR_REVIEW_THRESHOLD are flagged for mandatory doctor review
-        requires_review = match_score < OCR_REVIEW_THRESHOLD
 
         item = PrescriptionItem(
             prescription_id=prescription.id,
@@ -342,6 +439,15 @@ def process_prescription_ocr(
         timestamp=datetime.now(timezone.utc)
     )
     db.add(audit_log)
+    record_audit_log(
+        db,
+        action="OCR_UPLOAD",
+        user_id=patient.id,
+        user_role=patient.role,
+        entity_type="PRESCRIPTION",
+        entity_id=prescription.id,
+        metadata_summary=f"ocr_source={ocr_source};status={prescription.status}",
+    )
 
     db.commit()
     db.refresh(prescription)

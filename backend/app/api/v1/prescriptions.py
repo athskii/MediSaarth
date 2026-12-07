@@ -19,7 +19,7 @@ from app.schemas.prescription import (
 )
 from app.schemas.medicine import MedicineResponse
 from app.services.auth_service import get_current_user
-from app.services.ocr_service import process_prescription_ocr, fuzzy_match_medicine
+from app.services.ocr_service import process_prescription_ocr, fuzzy_match_medicine, fuzzy_match_medicine_candidates
 from app.services.verification_service import serialize_prescription
 
 router = APIRouter(prefix="/prescriptions", tags=["Prescription OCR & Patient Pipeline"])
@@ -57,6 +57,20 @@ async def upload_prescription_endpoint(
         if it.matched_medicine:
             matched_med = MedicineResponse.model_validate(it.matched_medicine)
 
+        raw_candidates = fuzzy_match_medicine_candidates(db, it.medicine_name, top_k=3)
+        top_candidates = [
+            {
+                "medicine_id": c["medicine_id"],
+                "brand_name": c["brand_name"],
+                "generic_name": c["generic_name"],
+                "normalized_salt": c["normalized_salt"],
+                "strength": c["strength"],
+                "score": c["score"],
+                "matched_field": c["matched_field"],
+            }
+            for c in raw_candidates
+        ]
+
         items_out.append(PrescriptionItemResponse(
             id=it.id,
             prescription_id=it.prescription_id,
@@ -71,7 +85,8 @@ async def upload_prescription_endpoint(
             verification_status=it.verification_status,
             doctor_substitute_id=it.doctor_substitute_id,
             doctor_comment=it.doctor_comment,
-            matched_medicine=matched_med
+            matched_medicine=matched_med,
+            top_candidates=top_candidates,
         ))
 
     return PrescriptionUploadResponse(

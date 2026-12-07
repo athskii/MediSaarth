@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field, ConfigDict
 from app.schemas.medicine import MedicineResponse
 
@@ -32,6 +32,7 @@ class PrescriptionItemResponse(PrescriptionItemBase):
     doctor_substitute_id: Optional[str] = None
     doctor_comment: Optional[str] = None
     matched_medicine: Optional[MedicineResponse] = None
+    top_candidates: List[Dict[str, Any]] = []
 
     model_config = ConfigDict(from_attributes=True)
 

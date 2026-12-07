@@ -30,6 +30,7 @@ from app.models.store import (
     ReservationStatus,
     StoreInventory
 )
+from app.models.audit import AuditLog
 
 __all__ = [
     "User",
@@ -61,5 +62,6 @@ __all__ = [
     "StoreType",
     "StoreReservation",
     "ReservationStatus",
-    "StoreInventory"
+    "StoreInventory",
+    "AuditLog"
 ]

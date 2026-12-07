@@ -88,6 +88,15 @@ def process_scanned_payload(db: Session, raw_payload: str) -> ScanLookupResponse
         safety_alert = f"🚨 REGULATORY RECALL ALERT: This batch has been officially recalled by the manufacturer or drug regulator. Reason: {recall_note}"
 
     # 3. Action Shortcuts for Frontend Integration
+    if not medicine:
+        verification_classification = "INCONCLUSIVE"
+    elif safety_status == "RECALLED":
+        verification_classification = "RECALLED"
+    elif safety_status == "EXPIRED":
+        verification_classification = "EXPIRED"
+    else:
+        verification_classification = "VALID"
+
     shortcuts: Dict[str, Any] = {}
     if medicine:
         shortcuts = {
@@ -119,6 +128,7 @@ def process_scanned_payload(db: Session, raw_payload: str) -> ScanLookupResponse
         medicine=MedicineResponse.model_validate(medicine) if medicine else None,
         batch=MedicineBatchResponse.model_validate(batch) if batch else None,
         safety_status=safety_status,
+        verification_classification=verification_classification,
         counterfeit_risk=counterfeit_risk,
         safety_alert=safety_alert,
         is_expired=is_expired,

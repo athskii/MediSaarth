@@ -30,6 +30,7 @@ from app.schemas.doctor import (
     VerifyAndSignResponse
 )
 from app.services.interaction_service import check_prescription_interactions
+from app.services.audit_service import record_audit_log
 from app.utils.pdf_generator import generate_verified_prescription_pdf
 
 
@@ -150,6 +151,15 @@ def claim_prescription(db: Session, doctor: User, prescription_id: str) -> Presc
         timestamp=datetime.now(timezone.utc)
     )
     db.add(audit)
+    record_audit_log(
+        db,
+        action="DOCTOR_CLAIM",
+        user_id=doctor.id,
+        user_role=doctor.role,
+        entity_type="PRESCRIPTION",
+        entity_id=prescription.id,
+        metadata_summary=f"status={prescription.status}",
+    )
     db.commit()
     db.refresh(prescription)
     return serialize_prescription(prescription)
@@ -230,6 +240,15 @@ def review_prescription_item(
         timestamp=datetime.now(timezone.utc)
     )
     db.add(audit)
+    record_audit_log(
+        db,
+        action="DOCTOR_ITEM_REVIEW",
+        user_id=doctor.id,
+        user_role=doctor.role,
+        entity_type="PRESCRIPTION_ITEM",
+        entity_id=item.id,
+        metadata_summary=f"prescription_id={prescription.id};status={item.verification_status}",
+    )
     db.commit()
     db.refresh(item)
     return item
@@ -357,6 +376,15 @@ def verify_and_sign_prescription(
         timestamp=now_utc
     )
     db.add(audit)
+    record_audit_log(
+        db,
+        action="DOCTOR_SIGN_VERIFY",
+        user_id=doctor.id,
+        user_role=doctor.role,
+        entity_type="PRESCRIPTION",
+        entity_id=prescription.id,
+        metadata_summary=f"status={final_status};digest={sha256_digest[:16]}",
+    )
     db.commit()
     db.refresh(prescription)
 
@@ -399,6 +427,15 @@ def reject_entire_prescription(
         timestamp=datetime.now(timezone.utc)
     )
     db.add(audit)
+    record_audit_log(
+        db,
+        action="DOCTOR_REJECT",
+        user_id=doctor.id,
+        user_role=doctor.role,
+        entity_type="PRESCRIPTION",
+        entity_id=prescription.id,
+        metadata_summary="status=REJECTED",
+    )
     db.commit()
     db.refresh(prescription)
     return serialize_prescription(prescription)

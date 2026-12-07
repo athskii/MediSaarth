@@ -1,9 +1,13 @@
+from typing import Optional
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, status
 from sqlalchemy.orm import Session
 from PIL import Image
 import io
 
 from app.database import get_db
+from app.models.user import User
+from app.services.auth_service import get_optional_current_user
+from app.services.audit_service import record_audit_log
 from app.schemas.scanner import (
     ScanPayloadRequest,
     ScanLookupResponse,
@@ -20,7 +24,8 @@ router = APIRouter(prefix="/scanner", tags=["Medicine Strip QR & Barcode Scanner
 @router.post("/lookup", response_model=ScanLookupResponse)
 def lookup_scanned_code(
     req: ScanPayloadRequest,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user),
 ):
     """Parse GS1 DataMatrix string, GTIN, or barcode scanned from medicine blister pack.
     Returns:
@@ -29,7 +34,18 @@ def lookup_scanned_code(
     - Counterfeit and recall safety checks
     - Action shortcut triggers (Add to Cart, Reminder, Interaction, AI Chat)
     """
-    return process_scanned_payload(db=db, raw_payload=req.payload)
+    result = process_scanned_payload(db=db, raw_payload=req.payload)
+    record_audit_log(
+        db,
+        action="QR_SCAN",
+        user_id=current_user.id if current_user else None,
+        user_role=current_user.role if current_user else "ANONYMOUS",
+        entity_type="SCANNER",
+        entity_id=result.gtin or result.payload_type,
+        metadata_summary=f"classification={result.verification_classification}",
+        commit=True,
+    )
+    return result
 
 
 @router.post("/decode-image", response_model=ScanLookupResponse)
@@ -63,9 +79,21 @@ async def decode_strip_image_fallback(
 @router.get("/verify-rx/{prescription_id}", response_model=RxPublicVerificationResponse)
 def public_verify_prescription_qr(
     prescription_id: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user),
 ):
     """Public verification endpoint embedded in prescription PDF QR watermarks.
     Enables pharmacies and patients to verify authentic doctor signature seals.
     """
-    return verify_prescription_publicly(db=db, prescription_id=prescription_id)
+    result = verify_prescription_publicly(db=db, prescription_id=prescription_id)
+    record_audit_log(
+        db,
+        action="QR_SCAN_RX_VERIFY",
+        user_id=current_user.id if current_user else None,
+        user_role=current_user.role if current_user else "ANONYMOUS",
+        entity_type="PRESCRIPTION",
+        entity_id=prescription_id,
+        metadata_summary=f"is_valid={result.is_valid}",
+        commit=True,
+    )
+    return result

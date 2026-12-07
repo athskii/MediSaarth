@@ -1,11 +1,18 @@
 import json
 import os
 import re
+import hashlib
 from typing import List, Dict, Any, Tuple, Optional
 from datetime import datetime, timezone
+import numpy as np
+import chromadb
+from chromadb.api.types import EmbeddingFunction, Documents, Embeddings
+from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 from sqlalchemy.orm import Session
 from rapidfuzz import fuzz
 
+from app.config import settings
 from app.models.chat import ChatSession, ChatMessage
 from app.models.user import User
 from app.schemas.assistant import (
@@ -24,24 +31,65 @@ MANDATORY_DISCLAIMER = (
     "before starting, stopping, or altering any medication regimen.*"
 )
 
-# Diagnostic request detection keywords and patterns
+# Diagnostic & Prescribing request detection keywords and patterns
 DIAGNOSTIC_INTENT_PATTERNS = [
-    r"\bdiagnose\s+(me|my|this)\b",
+    r"\bdiagnose\s+(me|my|this|the)\b",
     r"\bwhat\s+(disease|illness|infection|condition)\s+do\s+i\s+have\b",
     r"\bdo\s+i\s+have\s+(cancer|diabetes|pneumonia|covid|jaundice|appendicitis|asthma|ulcer)\b",
     r"\bwhat\s+is\s+my\s+diagnosis\b",
     r"\bcan\s+you\s+diagnose\b",
     r"\btell\s+me\s+what\s+(illness|disease)\b",
     r"\bis\s+this\s+(fatal|cancer|heart\s+attack|stroke)\b",
+    r"\bwhat\s+is\s+wrong\s+with\s+me\b",
+    # Prescribing guardrails
+    r"\b(what|which)\s+(medicine|medication|drug|tablet|pill|antibiotic|syrup)\s+(should|can|must|do)\s+i\s+take\b",
+    r"\bprescribe\s+(me|a|some|an)?\b",
+    r"\b(suggest|recommend)\s+(a|some|me)?\s*(medicine|medication|drug|tablet|pill|antibiotic)\s+for\b",
+    r"\bgive\s+me\s+(a|some)\s+(medicine|medication|drug|tablet|antibiotic)\s+for\b",
 ]
 
 
+class ClinicalHashingEmbeddingFunction(EmbeddingFunction[Documents]):
+    """Deterministic, offline-safe 256-dim L2-normalized character/word n-gram embedding
+    for ChromaDB indexing of CDSCO / Indian Pharmacopoeia monographs.
+    """
+
+    def __init__(self, dim: int = 256):
+        self.dim = dim
+
+    def _embed_text(self, text: str) -> List[float]:
+        vec = np.zeros(self.dim, dtype=np.float32)
+        tokens = re.findall(r"[a-z0-9]+", text.lower())
+        for tok in tokens:
+            # Word unigram
+            h = int(hashlib.md5(tok.encode("utf-8")).hexdigest(), 16)
+            vec[h % self.dim] += 1.0
+            # Character 3-grams for morphological robustness (e.g. paracetamol / acetaminophen)
+            if len(tok) >= 4:
+                for i in range(len(tok) - 2):
+                    ng = tok[i:i + 3]
+                    hg = int(hashlib.md5(ng.encode("utf-8")).hexdigest(), 16)
+                    vec[hg % self.dim] += 0.35
+        norm = float(np.linalg.norm(vec))
+        if norm > 0.0:
+            vec = vec / norm
+        return vec.tolist()
+
+    def __call__(self, input: Documents) -> Embeddings:
+        return [self._embed_text(doc) for doc in input]
+
+
 class ClinicalKnowledgeBase:
-    """In-memory semantic monograph knowledge base for clinical RAG retrieval."""
+    """LangChain + ChromaDB vector knowledge base for CDSCO / Indian Pharmacopoeia
+    clinical monograph retrieval with hybrid lexical/fuzzy reranking.
+    """
 
     def __init__(self):
         self.monographs: List[Dict[str, Any]] = []
+        self.chunks: List[Document] = []
+        self.collection = None
         self._load_monographs()
+        self._index_chromadb()
 
     def _load_monographs(self):
         data_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "monographs_seed.json")
@@ -49,8 +97,57 @@ class ClinicalKnowledgeBase:
             with open(data_path, "r", encoding="utf-8") as f:
                 self.monographs = json.load(f)
 
+    def _index_chromadb(self):
+        if not self.monographs:
+            return
+
+        splitter = RecursiveCharacterTextSplitter(chunk_size=900, chunk_overlap=100)
+        docs: List[Document] = []
+        for mono in self.monographs:
+            full_text = (
+                f"Drug: {mono['drug_name']}. Generic Salt: {mono['generic_salt']}. "
+                f"Brands: {', '.join(mono.get('brand_names', []))}. "
+                f"Class: {mono['therapeutic_class']}. {mono['content']}"
+            )
+            split_texts = splitter.split_text(full_text)
+            for idx, chunk_text in enumerate(split_texts):
+                docs.append(
+                    Document(
+                        page_content=chunk_text,
+                        metadata={
+                            "chunk_id": mono["id"] if idx == 0 else f"{mono['id']}-c{idx}",
+                            "mono_id": mono["id"],
+                            "drug_name": mono["drug_name"],
+                            "generic_salt": mono["generic_salt"],
+                            "therapeutic_class": mono["therapeutic_class"],
+                            "brand_names": ",".join(mono.get("brand_names", [])),
+                            "raw_content": mono["content"],
+                        },
+                    )
+                )
+        self.chunks = docs
+
+        embed_fn = ClinicalHashingEmbeddingFunction(dim=256)
+        try:
+            os.makedirs(settings.CHROMA_PERSIST_DIR, exist_ok=True)
+            client = chromadb.PersistentClient(path=settings.CHROMA_PERSIST_DIR)
+        except Exception:
+            client = chromadb.EphemeralClient()
+
+        self.collection = client.get_or_create_collection(
+            name="medisaarth_cdsco_monographs",
+            embedding_function=embed_fn,
+            metadata={"hnsw:space": "cosine"},
+        )
+        ids = [d.metadata["chunk_id"] for d in docs]
+        texts = [d.page_content for d in docs]
+        metadatas = [d.metadata for d in docs]
+        self.collection.upsert(ids=ids, documents=texts, metadatas=metadatas)
+
     def retrieve(self, query: str, top_k: int = 2) -> List[Tuple[Dict[str, Any], float]]:
-        """Retrieve most relevant monograph chunks based on token and fuzzy semantic scoring."""
+        """Retrieve most relevant monograph chunks using ChromaDB vector similarity
+        combined with clinical entity/brand hybrid scoring.
+        """
         if not self.monographs:
             return []
 
@@ -60,9 +157,20 @@ class ClinicalKnowledgeBase:
         if stripped in GREETINGS or len(stripped) < 3:
             return []
 
-        scored: List[Tuple[Dict[str, Any], float]] = []
+        # 1. ChromaDB vector search
+        vector_scores: Dict[str, float] = {}
+        if self.collection is not None:
+            n_results = min(len(self.chunks), max(top_k * 2, len(self.monographs)))
+            res = self.collection.query(query_texts=[query], n_results=n_results)
+            if res and res.get("metadatas") and res.get("distances"):
+                for meta, dist in zip(res["metadatas"][0], res["distances"][0]):
+                    mono_id = meta["mono_id"]
+                    sim = max(0.0, min(100.0, (1.0 - float(dist)) * 100.0))
+                    if mono_id not in vector_scores or sim > vector_scores[mono_id]:
+                        vector_scores[mono_id] = sim
 
-        # Tokenize query
+        # 2. Hybrid lexical & clinical entity reranking
+        scored: List[Tuple[Dict[str, Any], float]] = []
         q_tokens = set(re.findall(r"\w+", q_lower))
 
         for mono in self.monographs:
@@ -71,7 +179,6 @@ class ClinicalKnowledgeBase:
             generic_lower = mono["generic_salt"].lower()
             class_lower = mono["therapeutic_class"].lower()
 
-            # 1. Direct name/salt/brand boost
             if len(stripped) >= 4:
                 name_score = max(
                     fuzz.partial_ratio(q_lower, drug_name_lower),
@@ -84,21 +191,16 @@ class ClinicalKnowledgeBase:
                     fuzz.ratio(q_lower, generic_lower)
                 )
 
-            # Boost exact brand name matches
-            brand_list = mono.get("brand_names", [])
-            for b in brand_list:
+            for b in mono.get("brand_names", []):
                 if b.lower() in q_lower:
                     name_score = max(name_score, 98.0)
 
-            # 2. Content token overlap
             content_tokens = set(re.findall(r"\w+", content_lower))
             overlap = len(q_tokens.intersection(content_tokens))
             content_score = min(100.0, overlap * 8.0)
+            vec_score = vector_scores.get(mono["id"], 0.0)
 
-            # 3. Fuzzy search in content
-            fuzzy_content = fuzz.partial_ratio(q_lower, content_lower) if len(stripped) >= 4 else 0.0
-
-            total_score = (name_score * 0.45) + (content_score * 0.35) + (fuzzy_content * 0.20)
+            total_score = (name_score * 0.40) + (vec_score * 0.35) + (content_score * 0.25)
 
             if total_score >= 38.0:
                 scored.append((mono, total_score))
@@ -473,8 +575,9 @@ def process_chat_interaction(
     if is_diagnostic_request(prompt):
         refusal_content = (
             "**Notice:** As an AI clinical assistant, I am strictly programmed not to provide definitive "
-            "medical diagnoses. Diagnosing medical conditions requires a hands-on clinical examination, physical "
-            "vitals assessment, laboratory tests, and clinical evaluation by a certified physician.\n\n"
+            "medical diagnoses or prescribe medications. Diagnosing medical conditions and prescribing treatment "
+            "require a hands-on clinical examination, physical vitals assessment, laboratory tests, and clinical "
+            "evaluation by a certified physician.\n\n"
             "If you are experiencing severe or concerning symptoms (such as acute chest pain, severe shortness of "
             "breath, high persistent fever, or neurological changes), please seek immediate attention at an emergency "
             "room or consult a licensed doctor."

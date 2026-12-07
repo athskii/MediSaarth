@@ -10,6 +10,8 @@ from app.models.prescription import Prescription
 from app.models.interaction import DrugInteraction, InteractionSeverity
 from app.schemas.interaction import (
     PairInteractionResult,
+    DuplicateIngredientWarning,
+    UnmatchedPairReport,
     InteractionCheckResponse
 )
 
@@ -82,21 +84,48 @@ def check_drug_interactions(
             dataset_source=settings.INTERACTION_DATASET_SOURCE,
         )
 
-    # 3. Generate combinatorial pairs of drugs: (Drug_i, Drug_j)
+    # 2B. Duplicate Active Ingredient Detection across N medicines
+    salt_to_meds: Dict[str, List[str]] = {}
+    for entry in drug_entries:
+        # Use individual decomposed components (exclude the combined full string if '+' is present)
+        raw_primary = entry["primary_salt"].lower().strip()
+        individual_salts = [c.strip() for c in raw_primary.split("+") if c.strip()]
+        for s in individual_salts:
+            salt_to_meds.setdefault(s, []).append(entry["display_name"])
+
+    duplicate_ingredients: List[DuplicateIngredientWarning] = []
+    for salt_name, med_list in salt_to_meds.items():
+        if len(med_list) > 1:
+            duplicate_ingredients.append(
+                DuplicateIngredientWarning(
+                    salt_name=salt_name,
+                    medicines=med_list,
+                    warning=(
+                        f"Duplicate active ingredient '{salt_name}' detected across "
+                        f"{', '.join(med_list)}. Risk of therapeutic duplication or overdose."
+                    ),
+                )
+            )
+
+    # 3. Generate combinatorial pairs of drugs: N(N-1)/2 unique pairs
     found_interactions: List[PairInteractionResult] = []
+    unmatched_pairs: List[UnmatchedPairReport] = []
     seen_pairs: Set[Tuple[str, str]] = set()
+    evaluated_pairs_count = 0
 
     for drug_a, drug_b in itertools.combinations(drug_entries, 2):
+        evaluated_pairs_count += 1
         # Symmetrical cross-check of all component salts
         pair_found = False
         for salt_a in drug_a["salts"]:
             for salt_b in drug_b["salts"]:
                 if salt_a == salt_b:
-                    continue  # Same drug
+                    continue  # Same salt handled by duplicate_ingredients
 
                 # Pair canonical ordering key
                 pair_key = tuple(sorted([salt_a, salt_b]))
                 if pair_key in seen_pairs:
+                    pair_found = True
                     continue
 
                 # Query database for interaction in either direction
@@ -122,13 +151,23 @@ def check_drug_interactions(
                             severity=interaction_record.severity,
                             description=interaction_record.description,
                             mechanism=interaction_record.mechanism,
-                            management_advice=interaction_record.management_advice
+                            management_advice=interaction_record.management_advice,
+                            dataset_source=settings.INTERACTION_DATASET_SOURCE,
                         )
                     )
                     pair_found = True
                     break
             if pair_found:
                 break
+
+        if not pair_found:
+            unmatched_pairs.append(
+                UnmatchedPairReport(
+                    drug_a_name=drug_a["display_name"],
+                    drug_b_name=drug_b["display_name"],
+                    status="No interaction found in dataset",
+                )
+            )
 
     # 4. Sort interactions by severity descending
     found_interactions.sort(
@@ -138,7 +177,11 @@ def check_drug_interactions(
 
     highest_sev = None
     safety_status = "SAFE"
-    advisory = "✅ Safety Screening Passed: No documented adverse interactions detected between the analyzed medications in our clinical database."
+    advisory = (
+        "✅ Safety Screening Passed: No interaction found in dataset for the evaluated "
+        "medication pairs. Absence of a documented interaction does not guarantee safety; "
+        "always consult your pharmacist or prescribing physician."
+    )
 
     if found_interactions:
         highest_sev = found_interactions[0].severity
@@ -151,13 +194,22 @@ def check_drug_interactions(
         elif highest_sev in (InteractionSeverity.MODERATE.value, InteractionSeverity.MINOR.value):
             safety_status = "CAUTION"
             advisory = "ℹ️ CLINICAL CAUTION: Moderate or minor interactions detected. Stagger intake times or monitor symptoms as advised by your healthcare provider."
+    elif duplicate_ingredients:
+        safety_status = "CAUTION"
+        advisory = (
+            "⚠️ DUPLICATE INGREDIENT WARNING: Multiple medicines share the same active salt "
+            "and risk therapeutic duplication. No pairwise interaction found in dataset."
+        )
 
     return InteractionCheckResponse(
         total_drugs_analyzed=total_drugs,
+        evaluated_pairs_count=evaluated_pairs_count,
         total_interactions_found=len(found_interactions),
         highest_severity=highest_sev,
         safety_status=safety_status,
         interactions=found_interactions,
+        duplicate_ingredients=duplicate_ingredients,
+        unmatched_pairs=unmatched_pairs,
         clinical_advisory=advisory,
         dataset_version=settings.INTERACTION_DATASET_VERSION,
         dataset_source=settings.INTERACTION_DATASET_SOURCE,

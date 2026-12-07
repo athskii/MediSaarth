@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.user import User
+from app.services.audit_service import record_audit_log
 from app.schemas.auth import (
     PatientRegisterRequest,
     DoctorRegisterRequest,
@@ -40,7 +41,27 @@ def register_doctor_endpoint(req: DoctorRegisterRequest, db: Session = Depends(g
 @router.post("/login", response_model=TokenResponse)
 def login_endpoint(req: UserLoginRequest, db: Session = Depends(get_db)):
     """Authenticate with email and password to receive a JWT access token."""
-    user, token = authenticate_user(db, req)
+    try:
+        user, token = authenticate_user(db, req)
+    except HTTPException as exc:
+        record_audit_log(
+            db,
+            action="LOGIN_FAILED",
+            entity_type="USER",
+            metadata_summary=f"status={exc.status_code}",
+            commit=True,
+        )
+        raise
+    record_audit_log(
+        db,
+        action="LOGIN_SUCCESS",
+        user_id=user.id,
+        user_role=user.role,
+        entity_type="USER",
+        entity_id=user.id,
+        metadata_summary="JWT issued",
+        commit=True,
+    )
     return TokenResponse(access_token=token, user=UserResponse.model_validate(user))
 
 
