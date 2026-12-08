@@ -16,4 +16,12 @@ pillow>=10.4.0
 email-validator>=2.2.0
 python-dotenv>=1.0.1
 psycopg2-binary>=2.9.9
+cryptography>=42.0.8
+chromadb>=0.5.5
+langchain-core>=0.2.38
+langchain-text-splitters>=0.2.2
+numpy>=1.26.4
+opencv-python-headless>=4.10.0
+pytesseract>=0.3.10
+pyzbar>=0.1.9
 

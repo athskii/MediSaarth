@@ -25,9 +25,9 @@ build/
 
 # Local Environment Variables & Secrets
 .env
-*.env.local
-backend/.env
-# Note: Keep .env.example tracked for reference
+.env.*
+!.env.example
+!.env.*.example
 
 # OS Metadata & IDEs
 .DS_Store
